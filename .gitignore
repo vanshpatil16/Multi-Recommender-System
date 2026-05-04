@@ -1,0 +1,9 @@
+# Large model artifact - regenerate by running movies_recommender_system.ipynb
+model/similarity.pkl
+
+# Checkpoints
+.ipynb_checkpoints/
+
+# Python cache
+__pycache__/
+*.pyc
