@@ -7,3 +7,4 @@ model/similarity.pkl
 # Python cache
 __pycache__/
 *.pyc
+rasoi_rang_architecture.drawio

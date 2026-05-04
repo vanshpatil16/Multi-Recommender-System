@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git init *)",
+      "Bash(git remote *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(git lfs *)",
+      "Bash(git rm *)",
+      "Bash(git checkout *)",
+      "PowerShell(Start-Process \"https://app.diagrams.net/\")",
+      "Bash(python *)"
+    ]
+  }
+}

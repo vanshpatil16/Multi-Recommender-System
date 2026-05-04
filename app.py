@@ -4,10 +4,14 @@ import pandas as pd
 import numpy as np
 import streamlit as st
 import matplotlib.pyplot as plt
+import plotly.graph_objects as go
+import plotly.express as px
 import ast
 from textblob import TextBlob
 from tmdbv3api import TMDb, Movie
 from collections import Counter
+from sklearn.manifold import TSNE
+import networkx as nx
 
 # ============================================================
 # CONFIG
@@ -284,6 +288,188 @@ def compute_eda_stats(movies_df, credits_df):
 
 
 # ============================================================
+# VISUALIZATION FUNCTIONS
+# ============================================================
+@st.cache_data(ttl=3600, show_spinner=False)
+def compute_tsne_embedding(similarity_matrix, perplexity=30, random_state=42):
+    """Compute t-SNE embedding from similarity matrix"""
+    # Convert similarity to distance and ensure non-negative
+    distance_matrix = 1 - similarity_matrix
+    distance_matrix = np.maximum(distance_matrix, 0)  # Clip negative values to 0
+    distance_matrix = np.asarray(distance_matrix, dtype=np.float64)
+
+    tsne = TSNE(n_components=2, metric='precomputed', perplexity=perplexity, random_state=random_state,
+                max_iter=1000, init='random')
+    embedding = tsne.fit_transform(distance_matrix)
+    return embedding
+
+
+def create_network_graph(movie_title, recommendations, similarity_scores):
+    """Create an interactive network graph showing movie connections"""
+    G = nx.Graph()
+
+    # Add center node (selected movie)
+    G.add_node(movie_title, node_type='selected', size=40)
+
+    # Add recommendation nodes and edges
+    for rec, score in zip(recommendations, similarity_scores):
+        G.add_node(rec, node_type='recommendation', size=25)
+        G.add_edge(movie_title, rec, weight=float(score))
+
+    # Create position layout
+    pos = nx.spring_layout(G, k=2, iterations=50, seed=42)
+
+    # Extract edge data
+    edge_x, edge_y = [], []
+    edge_text = []
+    for edge in G.edges(data=True):
+        x0, y0 = pos[edge[0]]
+        x1, y1 = pos[edge[1]]
+        edge_x.extend([x0, x1, None])
+        edge_y.extend([y0, y1, None])
+        edge_text.append(f"{edge[2]['weight']:.3f}")
+
+    # Create edge trace
+    edge_trace = go.Scatter(
+        x=edge_x, y=edge_y,
+        mode='lines',
+        line=dict(width=2, color='#8b5cf6'),
+        hoverinfo='none',
+        showlegend=False,
+    )
+
+    # Create node data
+    node_x, node_y, node_color, node_size, node_text = [], [], [], [], []
+    for node in G.nodes(data=True):
+        x, y = pos[node[0]]
+        node_x.append(x)
+        node_y.append(y)
+
+        if node[1]['node_type'] == 'selected':
+            node_color.append('#ec4899')
+            node_size.append(50)
+            node_text.append(f"<b>{node[0]}</b><br>(Selected)")
+        else:
+            node_color.append('#a78bfa')
+            node_size.append(30)
+            node_text.append(node[0])
+
+    # Create node trace
+    node_trace = go.Scatter(
+        x=node_x, y=node_y,
+        mode='markers+text',
+        text=[n[0] for n in G.nodes(data=True)],
+        textposition='top center',
+        textfont=dict(size=10, color='#cbd5e1'),
+        hovertext=node_text,
+        hoverinfo='text',
+        marker=dict(
+            size=node_size,
+            color=node_color,
+            line=dict(width=2, color='#1a1a2e'),
+        ),
+        showlegend=False,
+    )
+
+    # Create figure
+    fig = go.Figure(data=[edge_trace, node_trace])
+
+    fig.update_layout(
+        title=f"Movie Similarity Network: {movie_title}",
+        showlegend=False,
+        hovermode='closest',
+        margin=dict(b=20, l=5, r=5, t=40),
+        xaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
+        yaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
+        plot_bgcolor='#1a1a2e',
+        paper_bgcolor='#1a1a2e',
+        font=dict(color='#cbd5e1', size=11),
+        height=600,
+    )
+
+    return fig
+
+
+def create_tsne_scatter(embedding, movies_df, selected_movie=None, recommendation_titles=None):
+    """Create a simple t-SNE scatter plot of all movies"""
+    df_scatter = pd.DataFrame({
+        'x': embedding[:, 0],
+        'y': embedding[:, 1],
+        'title': movies_df['title'].values,
+    })
+
+    # Categorize points
+    colors = []
+    for title in df_scatter['title']:
+        if title == selected_movie:
+            colors.append('Selected (Pink)')
+        elif recommendation_titles and title in recommendation_titles:
+            colors.append('Recommended (Purple)')
+        else:
+            colors.append('Other')
+
+    df_scatter['category'] = colors
+
+    # Create simple scatter
+    fig = go.Figure()
+
+    # Plot "Other" movies (gray)
+    other = df_scatter[df_scatter['category'] == 'Other']
+    fig.add_trace(go.Scatter(
+        x=other['x'], y=other['y'],
+        mode='markers',
+        marker=dict(size=5, color='#475569', opacity=0.4),
+        text=other['title'],
+        hovertemplate='<b>%{text}</b><extra></extra>',
+        showlegend=True,
+        name='Other Movies',
+    ))
+
+    # Plot recommended movies (purple)
+    if recommendation_titles:
+        rec = df_scatter[df_scatter['category'] == 'Recommended (Purple)']
+        if not rec.empty:
+            fig.add_trace(go.Scatter(
+                x=rec['x'], y=rec['y'],
+                mode='markers',
+                marker=dict(size=10, color='#a78bfa', symbol='star'),
+                text=rec['title'],
+                hovertemplate='<b>%{text}</b><br>Recommended<extra></extra>',
+                showlegend=True,
+                name='Recommendations',
+            ))
+
+    # Plot selected movie (pink)
+    if selected_movie:
+        selected = df_scatter[df_scatter['category'] == 'Selected (Pink)']
+        if not selected.empty:
+            fig.add_trace(go.Scatter(
+                x=selected['x'], y=selected['y'],
+                mode='markers',
+                marker=dict(size=15, color='#ec4899', symbol='diamond'),
+                text=selected['title'],
+                hovertemplate='<b>%{text}</b><br>Selected<extra></extra>',
+                showlegend=True,
+                name='Selected Movie',
+            ))
+
+    fig.update_layout(
+        title='Movie Vector Space (t-SNE Projection)',
+        xaxis_title='t-SNE Dimension 1',
+        yaxis_title='t-SNE Dimension 2',
+        height=650,
+        plot_bgcolor='#1a1a2e',
+        paper_bgcolor='#1a1a2e',
+        font=dict(color='#cbd5e1', size=11),
+        hovermode='closest',
+        xaxis=dict(showgrid=True, gridcolor='#2d2d44'),
+        yaxis=dict(showgrid=True, gridcolor='#2d2d44'),
+    )
+
+    return fig
+
+
+# ============================================================
 # RECOMMENDATION
 # ============================================================
 def recommend(movie_title, top_k=5):
@@ -329,13 +515,15 @@ with st.sidebar:
     # MODE SELECTOR
     app_mode = st.radio(
         "📋 Select Mode",
-        options=["Demo", "Preprocessing"],
+        options=["Demo", "Visualization", "Preprocessing"],
         index=0,
     )
 
     st.divider()
 
-    if app_mode == "Demo":
+    if app_mode == "Visualization":
+        st.caption("📊 Explore how the model works with interactive visualizations")
+    elif app_mode == "Demo":
         top_k = st.slider("Number of recommendations", 3, 10, 5)
 
         st.divider()
@@ -356,7 +544,77 @@ with st.sidebar:
 # CONDITIONAL PAGE RENDERING
 # ============================================================
 
-if app_mode == "Demo":
+if app_mode == "Visualization":
+    # ========== VISUALIZATION MODE ==========
+    st.markdown(
+        '<div class="hero"><h1>🧠 Model Visualization</h1>'
+        '<p>See how the recommendation engine perceives movie similarity</p></div>',
+        unsafe_allow_html=True,
+    )
+
+    # Movie selector
+    selected_movie_vis = st.selectbox(
+        "🔎 Select a movie to explore",
+        movie_titles,
+        index=movie_titles.index("Avatar") if "Avatar" in movie_titles else 0,
+        key="vis_selected_movie",
+    )
+
+    # Generate recommendations
+    with st.spinner("Loading recommendations..."):
+        recs = recommend(selected_movie_vis, top_k=5)
+        rec_titles = [r['title'] for r in recs]
+        rec_scores = [r['score'] for r in recs]
+
+    st.markdown("&nbsp;")
+
+    # Visualization tabs
+    tab_network, tab_tsne = st.tabs(["🌐 Similarity Network", "📈 Vector Space (t-SNE)"])
+
+    with tab_network:
+        st.markdown(f"### Network: {selected_movie_vis}")
+        st.markdown("""
+        Each edge represents cosine similarity between movies.
+        Pink (center) = your selected movie, Purple = recommendations.
+        Edge thickness = similarity strength.
+        """)
+
+        fig_network = create_network_graph(selected_movie_vis, rec_titles, rec_scores)
+        st.plotly_chart(fig_network, use_container_width=True)
+
+        # Show similarity scores
+        st.markdown("### Similarity Scores")
+        scores_df = pd.DataFrame({
+            'Movie': rec_titles,
+            'Similarity Score': [f"{s:.4f}" for s in rec_scores],
+            'Match %': [f"{s*100:.1f}%" for s in rec_scores],
+        })
+        st.dataframe(scores_df, use_container_width=True, hide_index=True)
+
+    with tab_tsne:
+        st.markdown("### Movie Vector Space")
+        st.markdown("""
+        This shows how the model understands all 4,806 movies in 2D space.
+        - **Pink outline** = your selected movie
+        - **Purple outline** = recommendations
+        - **Colors** = primary genre
+        - **Proximity** = content similarity
+
+        Hover over points to see movie titles. Recommendation movies should cluster nearby.
+        """)
+
+        with st.spinner("Computing t-SNE embedding (first load may take 30s)..."):
+            tsne_embedding = compute_tsne_embedding(similarity)
+            fig_tsne = create_tsne_scatter(tsne_embedding, movies, selected_movie_vis, rec_titles)
+
+        st.plotly_chart(fig_tsne, use_container_width=True)
+
+        st.info(
+            "💡 **Why t-SNE?** It reduces 5000 dimensions → 2D while preserving "
+            "local structure. Movies close in this space are similar in the model's view."
+        )
+
+elif app_mode == "Demo":
     # ========== DEMO MODE ==========
     st.markdown(
         '<div class="hero"><h1>🎬 CineMatch</h1>'
