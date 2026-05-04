@@ -283,131 +283,6 @@ def compute_eda_stats(movies_df, credits_df):
     }
 
 
-def show_eda_dashboard():
-    st.markdown("---")
-    with st.expander("📊 Preprocessing & EDA", expanded=False):
-        raw_movies, raw_credits = load_raw_data()
-
-        if raw_movies is None:
-            st.warning("Raw CSV files not found.")
-            return
-
-        eda_stats = compute_eda_stats(raw_movies, raw_credits)
-
-        # Section: Data Overview
-        st.markdown("#### 📈 Data Overview")
-        col_a, col_b, col_c = st.columns(3)
-        col_a.metric("Raw Movies", eda_stats['raw_movies'])
-        col_b.metric("Cast Records", eda_stats['raw_credits'])
-        col_c.metric("After Merge", eda_stats['merged_rows'])
-
-        st.markdown("#### 🔄 Preprocessing Steps")
-        with st.expander("1️⃣ Load & Merge", expanded=True):
-            st.markdown("""
-            - Load `tmdb_5000_movies.csv` (4803 rows, 20 columns)
-            - Load `tmdb_5000_credits.csv` (4803 rows, 3 columns)
-            - Merge on `title` → 4806 rows
-            """)
-
-        with st.expander("2️⃣ Drop Missing Values"):
-            st.markdown("""
-            - Remove rows with null values in key columns
-            - Final dataset: **4806 movies**
-            """)
-
-        with st.expander("3️⃣ Parse JSON Columns"):
-            st.markdown("""
-            - **genres**: Extract `name` field from JSON array → e.g., `[Action, Drama, Thriller]`
-            - **keywords**: Extract thematic tags → e.g., `[spy, secret agent, mi6]`
-            - **cast**: Extract top 3 actor names → e.g., `[Daniel Craig, Christoph Waltz]`
-            - **crew**: Extract director name from role filter → e.g., `[Sam Mendes]`
-            """)
-
-        with st.expander("4️⃣ Remove Spaces"):
-            st.markdown("""
-            - Collapse multi-word names: `Sam Worthington` → `SamWorthington`
-            - Reason: Prevent tokenizer from splitting names across words
-            - Example: `Science Fiction` → `ScienceFiction`
-            """)
-
-        with st.expander("5️⃣ Build Tag Column"):
-            st.markdown("""
-            - Concatenate: `overview_words + genres + keywords + cast + crew`
-            - Result: Rich text field capturing plot, style, themes, actors, director
-            - Example: `"In the 22nd century... Action ScienceFiction cultureclash SamWorthington JamesCameron"`
-            """)
-
-        with st.expander("6️⃣ Vectorization (CountVectorizer)"):
-            st.markdown("""
-            - **max_features**: 5000 (keeps 5K most frequent tokens)
-            - **stop_words**: 'english' (removes: the, is, of, etc.)
-            - Output: 4806 × 5000 term-frequency matrix
-            """)
-
-        with st.expander("7️⃣ Similarity Matrix (Cosine)"):
-            st.markdown("""
-            - Compute pairwise cosine similarity between all movie vectors
-            - Output: 4806 × 4806 dense matrix
-            - Usage: `distances[idx]` → similarity scores for all movies vs. movie[idx]
-            """)
-
-        # Section: Feature Distribution
-        st.markdown("#### 🎭 Feature Distribution")
-
-        tab_genres, tab_keywords, tab_cast = st.tabs(["Genres", "Keywords", "Top Actors"])
-
-        with tab_genres:
-            if eda_stats['genres_top']:
-                genres, counts = zip(*eda_stats['genres_top'])
-                fig, ax = plt.subplots(figsize=(9, 4), facecolor='#1a1a2e')
-                ax.barh(genres, counts, color='#8b5cf6')
-                ax.set_facecolor('#1a1a2e')
-                ax.tick_params(colors='#cbd5e1')
-                ax.set_xlabel('Count', color='#cbd5e1')
-                for spine in ax.spines.values():
-                    spine.set_color('#2d2d44')
-                st.pyplot(fig, use_container_width=True)
-
-        with tab_keywords:
-            if eda_stats['keywords_top']:
-                keywords, counts = zip(*eda_stats['keywords_top'])
-                fig, ax = plt.subplots(figsize=(9, 4), facecolor='#1a1a2e')
-                ax.barh(keywords, counts, color='#ec4899')
-                ax.set_facecolor('#1a1a2e')
-                ax.tick_params(colors='#cbd5e1')
-                ax.set_xlabel('Count', color='#cbd5e1')
-                for spine in ax.spines.values():
-                    spine.set_color('#2d2d44')
-                st.pyplot(fig, use_container_width=True)
-
-        with tab_cast:
-            if eda_stats['cast_top']:
-                actors, counts = zip(*eda_stats['cast_top'])
-                fig, ax = plt.subplots(figsize=(9, 4), facecolor='#1a1a2e')
-                ax.barh(actors, counts, color='#a78bfa')
-                ax.set_facecolor('#1a1a2e')
-                ax.tick_params(colors='#cbd5e1')
-                ax.set_xlabel('Movies', color='#cbd5e1')
-                for spine in ax.spines.values():
-                    spine.set_color('#2d2d44')
-                st.pyplot(fig, use_container_width=True)
-
-        # Section: Text Statistics
-        st.markdown("#### 📝 Overview Text Length")
-        if len(eda_stats['overview_lengths']) > 0:
-            fig, ax = plt.subplots(figsize=(9, 3.5), facecolor='#1a1a2e')
-            ax.hist(eda_stats['overview_lengths'], bins=40, color='#6366f1', edgecolor='#2d2d44', alpha=0.8)
-            ax.set_facecolor('#1a1a2e')
-            ax.tick_params(colors='#cbd5e1')
-            ax.set_xlabel('Character Count', color='#cbd5e1')
-            ax.set_ylabel('Frequency', color='#cbd5e1')
-            for spine in ax.spines.values():
-                spine.set_color('#2d2d44')
-            st.pyplot(fig, use_container_width=True)
-
-            st.metric("Avg Overview Length", f"{eda_stats['overview_lengths'].mean():.0f} chars")
-
-
 # ============================================================
 # RECOMMENDATION
 # ============================================================
@@ -451,211 +326,415 @@ with st.sidebar:
     st.caption("Content-based movie recommender powered by cosine similarity on TMDB metadata.")
     st.divider()
 
-    top_k = st.slider("Number of recommendations", 3, 10, 5)
-
-    st.divider()
-    st.markdown("### How it works")
-    st.markdown(
-        "- **Dataset:** TMDB 5000\n"
-        "- **Features:** Overview + Genres + Keywords + Cast + Director\n"
-        "- **Model:** CountVectorizer + Cosine Similarity\n"
-        "- **Sentiment:** TextBlob on TMDB reviews"
+    # MODE SELECTOR
+    app_mode = st.radio(
+        "📋 Select Mode",
+        options=["Demo", "Preprocessing"],
+        index=0,
     )
+
     st.divider()
-    st.caption(f"📚 {len(movie_titles):,} movies indexed")
 
-    # Show EDA dashboard in sidebar
-    show_eda_dashboard()
+    if app_mode == "Demo":
+        top_k = st.slider("Number of recommendations", 3, 10, 5)
+
+        st.divider()
+        st.markdown("### How it works")
+        st.markdown(
+            "- **Dataset:** TMDB 5000\n"
+            "- **Features:** Overview + Genres + Keywords + Cast + Director\n"
+            "- **Model:** CountVectorizer + Cosine Similarity\n"
+            "- **Sentiment:** TextBlob on TMDB reviews"
+        )
+        st.divider()
+        st.caption(f"📚 {len(movie_titles):,} movies indexed")
+    else:
+        st.caption("📊 Explore the data preparation pipeline")
 
 
 # ============================================================
-# HEADER
+# CONDITIONAL PAGE RENDERING
 # ============================================================
-st.markdown(
-    '<div class="hero"><h1>🎬 CineMatch</h1>'
-    '<p>Discover your next favourite film — driven by content similarity and review sentiment</p></div>',
-    unsafe_allow_html=True,
-)
 
-
-# ============================================================
-# MOVIE PICKER + PREVIEW
-# ============================================================
-selected_movie = st.selectbox(
-    "🔎 Search or select a movie",
-    movie_titles,
-    index=movie_titles.index("Avatar") if "Avatar" in movie_titles else 0,
-    key="selected_movie",
-)
-
-selected_id = int(movies[movies['title'] == selected_movie].iloc[0].movie_id)
-selected_details = fetch_movie_details(selected_id)
-
-prev_col1, prev_col2 = st.columns([1, 2.4])
-with prev_col1:
-    st.image(selected_details['poster'], use_container_width=True)
-with prev_col2:
+if app_mode == "Demo":
+    # ========== DEMO MODE ==========
     st.markdown(
-        f"""
-        <div class="selected-card">
-            <div class="selected-title">{selected_movie}</div>
-            <div class="selected-meta">
-                ⭐ <b>{selected_details['rating']:.1f}</b> / 10
-                &nbsp;•&nbsp; 📅 {selected_details['release_date']}
-                &nbsp;•&nbsp; ⏱️ {selected_details['runtime']} min
-            </div>
-            <div>{"".join(f'<span class="genre-pill">{g}</span>' for g in selected_details['genres'])}</div>
-            <p class="selected-overview" style="margin-top:0.9rem;">{selected_details['overview']}</p>
-        </div>
-        """,
+        '<div class="hero"><h1>🎬 CineMatch</h1>'
+        '<p>Discover your next favourite film — driven by content similarity and review sentiment</p></div>',
         unsafe_allow_html=True,
     )
 
-st.markdown("&nbsp;")
+    # Movie picker + preview
+    selected_movie = st.selectbox(
+        "🔎 Search or select a movie",
+        movie_titles,
+        index=movie_titles.index("Avatar") if "Avatar" in movie_titles else 0,
+        key="selected_movie",
+    )
 
+    selected_id = int(movies[movies['title'] == selected_movie].iloc[0].movie_id)
+    selected_details = fetch_movie_details(selected_id)
 
-# ============================================================
-# TABS
-# ============================================================
-tab_rec, tab_sent, tab_reviews = st.tabs(["🎯 Recommendations", "📊 Sentiment Pulse", "✍️ Reviews"])
+    prev_col1, prev_col2 = st.columns([1, 2.4])
+    with prev_col1:
+        st.image(selected_details['poster'], use_container_width=True)
+    with prev_col2:
+        st.markdown(
+            f"""
+            <div class="selected-card">
+                <div class="selected-title">{selected_movie}</div>
+                <div class="selected-meta">
+                    ⭐ <b>{selected_details['rating']:.1f}</b> / 10
+                    &nbsp;•&nbsp; 📅 {selected_details['release_date']}
+                    &nbsp;•&nbsp; ⏱️ {selected_details['runtime']} min
+                </div>
+                <div>{"".join(f'<span class="genre-pill">{g}</span>' for g in selected_details['genres'])}</div>
+                <p class="selected-overview" style="margin-top:0.9rem;">{selected_details['overview']}</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
-# ----- TAB 1: RECOMMENDATIONS -----
-with tab_rec:
-    if st.button("🎥 Generate Recommendations", key="btn_rec"):
-        with st.spinner("Finding similar movies..."):
-            st.session_state.recs = recommend(selected_movie, top_k)
+    st.markdown("&nbsp;")
 
-    if "recs" in st.session_state and st.session_state.recs:
-        st.markdown(f"### Top {len(st.session_state.recs)} picks similar to **{selected_movie}**")
-        recs = st.session_state.recs
-        per_row = 5
-        for row_start in range(0, len(recs), per_row):
-            row = recs[row_start:row_start + per_row]
-            cols = st.columns(per_row)
-            for col, item in zip(cols, row):
-                with col:
-                    st.markdown(
-                        f"""
-                        <div class="movie-card">
-                            <img src="{item['poster']}" alt="{item['title']}"/>
-                            <div class="card-body">
-                                <div class="card-title">{item['title']}</div>
-                                <div class="match-score">🎯 {item['score'] * 100:.0f}% match</div>
-                            </div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-    else:
-        st.info("👆 Pick a movie above and click **Generate Recommendations** to start.")
+    # Tabs
+    tab_rec, tab_sent, tab_reviews = st.tabs(["🎯 Recommendations", "📊 Sentiment Pulse", "✍️ Reviews"])
 
+    with tab_rec:
+        if st.button("🎥 Generate Recommendations", key="btn_rec"):
+            with st.spinner("Finding similar movies..."):
+                st.session_state.recs = recommend(selected_movie, top_k)
 
-# ----- TAB 2: SENTIMENT PULSE -----
-with tab_sent:
-    if "recs" not in st.session_state:
-        st.info("Generate recommendations first to see review sentiment.")
-    else:
-        if st.button("🧠 Run Sentiment Analysis", key="btn_sent"):
-            with st.spinner("Fetching and analysing TMDB reviews..."):
-                sentiments = []
-                for item in st.session_state.recs:
-                    reviews = fetch_reviews(item['title'])
-                    avg, label, polarities = analyze_sentiment(reviews)
-                    sentiments.append({
-                        'title': item['title'],
-                        'poster': item['poster'],
-                        'avg': avg,
-                        'label': label,
-                        'polarities': polarities,
-                        'review_count': len(reviews),
-                    })
-                st.session_state.sentiments = sentiments
-
-        if "sentiments" in st.session_state:
-            sentiments = st.session_state.sentiments
-
-            st.markdown("### Sentiment per recommended movie")
+        if "recs" in st.session_state and st.session_state.recs:
+            st.markdown(f"### Top {len(st.session_state.recs)} picks similar to **{selected_movie}**")
+            recs = st.session_state.recs
             per_row = 5
-            for row_start in range(0, len(sentiments), per_row):
-                row = sentiments[row_start:row_start + per_row]
+            for row_start in range(0, len(recs), per_row):
+                row = recs[row_start:row_start + per_row]
                 cols = st.columns(per_row)
-                for col, s in zip(cols, row):
+                for col, item in zip(cols, row):
                     with col:
-                        avg_text = f"{s['avg']:.2f}" if s['avg'] is not None else "—"
-                        badge_class = sentiment_class(s['avg'])
                         st.markdown(
                             f"""
                             <div class="movie-card">
-                                <img src="{s['poster']}" alt="{s['title']}"/>
+                                <img src="{item['poster']}" alt="{item['title']}"/>
                                 <div class="card-body">
-                                    <div class="card-title">{s['title']}</div>
-                                    <span class="sentiment-badge {badge_class}">{s['label']} • {avg_text}</span>
-                                    <div class="match-score" style="margin-top:0.4rem;">
-                                        💬 {s['review_count']} review{'s' if s['review_count'] != 1 else ''}
-                                    </div>
+                                    <div class="card-title">{item['title']}</div>
+                                    <div class="match-score">🎯 {item['score'] * 100:.0f}% match</div>
                                 </div>
                             </div>
                             """,
                             unsafe_allow_html=True,
                         )
+        else:
+            st.info("👆 Pick a movie above and click **Generate Recommendations** to start.")
 
-            scored = [s for s in sentiments if s['avg'] is not None]
-            if scored:
-                st.markdown("### 📈 Average polarity (-1 negative → +1 positive)")
-                chart_df = pd.DataFrame(
-                    {'Polarity': [s['avg'] for s in scored]},
-                    index=[s['title'] for s in scored],
-                )
-                st.bar_chart(chart_df, height=320)
+    with tab_sent:
+        if "recs" not in st.session_state:
+            st.info("Generate recommendations first to see review sentiment.")
+        else:
+            if st.button("🧠 Run Sentiment Analysis", key="btn_sent"):
+                with st.spinner("Fetching and analysing TMDB reviews..."):
+                    sentiments = []
+                    for item in st.session_state.recs:
+                        reviews = fetch_reviews(item['title'])
+                        avg, label, polarities = analyze_sentiment(reviews)
+                        sentiments.append({
+                            'title': item['title'],
+                            'poster': item['poster'],
+                            'avg': avg,
+                            'label': label,
+                            'polarities': polarities,
+                            'review_count': len(reviews),
+                        })
+                    st.session_state.sentiments = sentiments
 
+            if "sentiments" in st.session_state:
+                sentiments = st.session_state.sentiments
 
-# ----- TAB 3: REVIEWS -----
-with tab_reviews:
-    if "recs" not in st.session_state:
-        st.info("Generate recommendations first to browse reviews.")
-    else:
-        rec_titles = [r['title'] for r in st.session_state.recs]
-        review_pick = st.selectbox(
-            "Select a recommended movie to read reviews",
-            rec_titles,
-            key="review_pick",
-        )
+                st.markdown("### Sentiment per recommended movie")
+                per_row = 5
+                for row_start in range(0, len(sentiments), per_row):
+                    row = sentiments[row_start:row_start + per_row]
+                    cols = st.columns(per_row)
+                    for col, s in zip(cols, row):
+                        with col:
+                            avg_text = f"{s['avg']:.2f}" if s['avg'] is not None else "—"
+                            badge_class = sentiment_class(s['avg'])
+                            st.markdown(
+                                f"""
+                                <div class="movie-card">
+                                    <img src="{s['poster']}" alt="{s['title']}"/>
+                                    <div class="card-body">
+                                        <div class="card-title">{s['title']}</div>
+                                        <span class="sentiment-badge {badge_class}">{s['label']} • {avg_text}</span>
+                                        <div class="match-score" style="margin-top:0.4rem;">
+                                            💬 {s['review_count']} review{'s' if s['review_count'] != 1 else ''}
+                                        </div>
+                                    </div>
+                                </div>
+                                """,
+                                unsafe_allow_html=True,
+                            )
 
-        show_all = st.checkbox("Show all available reviews", value=False)
-        limit = 50 if show_all else 5
+                scored = [s for s in sentiments if s['avg'] is not None]
+                if scored:
+                    st.markdown("### 📈 Average polarity (-1 negative → +1 positive)")
+                    chart_df = pd.DataFrame(
+                        {'Polarity': [s['avg'] for s in scored]},
+                        index=[s['title'] for s in scored],
+                    )
+                    st.bar_chart(chart_df, height=320)
 
-        if st.button("📖 Load Reviews", key="btn_reviews"):
-            with st.spinner(f"Fetching reviews for **{review_pick}**..."):
-                reviews = fetch_reviews(review_pick, limit=limit)
-                avg, label, polarities = analyze_sentiment(reviews)
-                st.session_state.review_data = {
-                    'title': review_pick,
-                    'reviews': reviews,
-                    'avg': avg,
-                    'label': label,
-                    'polarities': polarities,
-                }
+    with tab_reviews:
+        if "recs" not in st.session_state:
+            st.info("Generate recommendations first to browse reviews.")
+        else:
+            rec_titles = [r['title'] for r in st.session_state.recs]
+            review_pick = st.selectbox(
+                "Select a recommended movie to read reviews",
+                rec_titles,
+                key="review_pick",
+            )
 
-        rd = st.session_state.get("review_data")
-        if rd and rd['title'] == review_pick:
-            if not rd['reviews']:
-                st.warning("📝 No reviews available for this movie on TMDB.")
-            else:
-                badge_class = sentiment_class(rd['avg'])
-                avg_text = f"{rd['avg']:.2f}" if rd['avg'] is not None else "—"
-                st.markdown(
-                    f"""
-                    <div class="selected-card" style="margin-bottom:1rem;">
-                        <div class="selected-title" style="font-size:1.2rem;">📊 Overall sentiment</div>
-                        <span class="sentiment-badge {badge_class}">{rd['label']} • {avg_text}</span>
-                        &nbsp;<span style="color:#94a3b8; font-size:0.85rem;">across {len(rd['reviews'])} review{'s' if len(rd['reviews']) != 1 else ''}</span>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+            show_all = st.checkbox("Show all available reviews", value=False)
+            limit = 50 if show_all else 5
 
-                for i, (text, pol) in enumerate(zip(rd['reviews'], rd['polarities']), 1):
-                    pol_class = sentiment_class(pol)
-                    pol_label = "Positive 😊" if pol > 0.1 else "Negative 😞" if pol < -0.1 else "Neutral 😐"
-                    with st.expander(f"Review #{i} — {pol_label} ({pol:+.2f})", expanded=(i == 1)):
-                        st.markdown(text)
+            if st.button("📖 Load Reviews", key="btn_reviews"):
+                with st.spinner(f"Fetching reviews for **{review_pick}**..."):
+                    reviews = fetch_reviews(review_pick, limit=limit)
+                    avg, label, polarities = analyze_sentiment(reviews)
+                    st.session_state.review_data = {
+                        'title': review_pick,
+                        'reviews': reviews,
+                        'avg': avg,
+                        'label': label,
+                        'polarities': polarities,
+                    }
+
+            rd = st.session_state.get("review_data")
+            if rd and rd['title'] == review_pick:
+                if not rd['reviews']:
+                    st.warning("📝 No reviews available for this movie on TMDB.")
+                else:
+                    badge_class = sentiment_class(rd['avg'])
+                    avg_text = f"{rd['avg']:.2f}" if rd['avg'] is not None else "—"
+                    st.markdown(
+                        f"""
+                        <div class="selected-card" style="margin-bottom:1rem;">
+                            <div class="selected-title" style="font-size:1.2rem;">📊 Overall sentiment</div>
+                            <span class="sentiment-badge {badge_class}">{rd['label']} • {avg_text}</span>
+                            &nbsp;<span style="color:#94a3b8; font-size:0.85rem;">across {len(rd['reviews'])} review{'s' if len(rd['reviews']) != 1 else ''}</span>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+                    for i, (text, pol) in enumerate(zip(rd['reviews'], rd['polarities']), 1):
+                        pol_class = sentiment_class(pol)
+                        pol_label = "Positive 😊" if pol > 0.1 else "Negative 😞" if pol < -0.1 else "Neutral 😐"
+                        with st.expander(f"Review #{i} — {pol_label} ({pol:+.2f})", expanded=(i == 1)):
+                            st.markdown(text)
+
+else:
+    # ========== PREPROCESSING MODE ==========
+    st.markdown(
+        '<div class="hero"><h1>📊 Data Preprocessing Pipeline</h1>'
+        '<p>Explore the datasets and transformation steps</p></div>',
+        unsafe_allow_html=True,
+    )
+
+    raw_movies, raw_credits = load_raw_data()
+
+    if raw_movies is None:
+        st.error("Raw CSV files not found.")
+        st.stop()
+
+    eda_stats = compute_eda_stats(raw_movies, raw_credits)
+
+    # Data Overview
+    st.markdown("## 📈 Data Overview")
+    col_a, col_b, col_c = st.columns(3)
+    col_a.metric("Raw Movies Dataset", f"{eda_stats['raw_movies']:,} rows")
+    col_b.metric("Credits Dataset", f"{eda_stats['raw_credits']:,} rows")
+    col_c.metric("After Merge", f"{eda_stats['merged_rows']:,} rows")
+
+    st.divider()
+
+    # Raw Datasets
+    st.markdown("## 1️⃣ Raw Datasets")
+
+    tab_movies, tab_credits = st.tabs(["Movies CSV", "Credits CSV"])
+
+    with tab_movies:
+        st.markdown(f"**Shape:** {raw_movies.shape[0]:,} rows × {raw_movies.shape[1]} columns")
+        st.markdown("**Key Columns:**")
+        st.write(raw_movies[['title', 'overview', 'genres', 'keywords', 'budget', 'revenue', 'vote_average']].head(10))
+        with st.expander("View full dataset"):
+            st.dataframe(raw_movies, use_container_width=True, height=400)
+
+    with tab_credits:
+        st.markdown(f"**Shape:** {raw_credits.shape[0]:,} rows × {raw_credits.shape[1]} columns")
+        st.markdown("**Key Columns:**")
+        st.write(raw_credits[['movie_id', 'title', 'cast', 'crew']].head(10))
+        with st.expander("View full dataset"):
+            st.dataframe(raw_credits, use_container_width=True, height=400)
+
+    st.divider()
+
+    # Preprocessing Steps
+    st.markdown("## 2️⃣ Preprocessing Steps")
+
+    with st.expander("Step 1: Load & Merge", expanded=True):
+        st.markdown("""
+        **Action:** Merge movies and credits on `title` column
+
+        - Movies: 4803 rows × 20 columns
+        - Credits: 4803 rows × 3 columns
+        - Result: 4806 rows × 23 columns (slight increase due to duplicate handling)
+        """)
+
+    with st.expander("Step 2: Drop Missing Values"):
+        st.markdown("""
+        **Action:** Remove rows with null values in key columns
+
+        - Ensures data quality
+        - Final dataset: **4806 movies**
+        """)
+
+    with st.expander("Step 3: Parse JSON Columns"):
+        st.markdown("""
+        **Action:** Extract values from JSON-formatted columns using `ast.literal_eval()`
+
+        - **genres**: Extract `name` field → `[Action, Drama, Thriller]`
+        - **keywords**: Extract tags → `[spy, secret agent, mi6]`
+        - **cast**: Extract top 3 actor names → `[Daniel Craig, Christoph Waltz, Léa Seydoux]`
+        - **crew**: Filter by `job == 'Director'` → `[Sam Mendes]`
+
+        **Why:** Converts unstructured JSON strings into clean lists for vectorization
+        """)
+
+    with st.expander("Step 4: Remove Spaces from Names"):
+        st.markdown("""
+        **Action:** Collapse multi-word tokens with spaces
+
+        Example transformations:
+        - `Sam Worthington` → `SamWorthington`
+        - `Science Fiction` → `ScienceFiction`
+        - `east india trading` → `eastindiatrading`
+
+        **Why:** Prevents the vectorizer from splitting compound names/terms into separate features
+        """)
+
+    with st.expander("Step 5: Build Unified Tags Column"):
+        st.markdown("""
+        **Action:** Concatenate all features into a single text field per movie
+
+        ```
+        tags = overview_words + genres + keywords + cast + crew
+        ```
+
+        **Example:**
+        > "In the 22nd century a paraplegic Marine is dispatched to the moon...
+        > Action Adventure Fantasy ScienceFiction cultureclash future spacewar
+        > SamWorthington ZoeSaldana SigourneyWeaver JamesCameron"
+
+        **Why:** Rich, multi-faceted representation combining plot, theme, cast, director
+        """)
+
+    with st.expander("Step 6: Vectorization (CountVectorizer)"):
+        st.markdown("""
+        **Action:** Convert tags text into a term-frequency matrix
+
+        **Settings:**
+        - `max_features=5000` — Keep 5,000 most frequent tokens
+        - `stop_words='english'` — Remove common words (the, is, of, etc.)
+
+        **Output:** Matrix shape **(4806 × 5000)**
+
+        **Why:**
+        - TF vectorizer captures word importance by frequency
+        - Captures what matters: rare words (actor names, director, unique plot points) score high
+        - Stops common words from diluting the signal
+        """)
+
+    with st.expander("Step 7: Compute Cosine Similarity"):
+        st.markdown("""
+        **Action:** Calculate pairwise similarity between all movie vectors
+
+        **Formula:**
+        ```
+        similarity(A, B) = dot(A, B) / (||A|| * ||B||)
+        ```
+
+        **Output:** Matrix shape **(4806 × 4806)**
+
+        **Properties:**
+        - Diagonal is 1.0 (a movie is 100% similar to itself)
+        - Symmetric (similarity(A, B) = similarity(B, A))
+        - Values range [0, 1] where 1 = identical content, 0 = no overlap
+
+        **Usage:** To find top-K similar movies to movie[idx], rank by scores in similarity[idx]
+        """)
+
+    st.divider()
+
+    # Feature Distributions
+    st.markdown("## 3️⃣ Feature Distributions")
+
+    st.markdown("### 🎭 Top 10 Genres")
+    if eda_stats['genres_top']:
+        genres, counts = zip(*eda_stats['genres_top'])
+        fig, ax = plt.subplots(figsize=(10, 5), facecolor='#1a1a2e')
+        ax.barh(genres, counts, color='#8b5cf6', edgecolor='#2d2d44')
+        ax.set_facecolor('#1a1a2e')
+        ax.tick_params(colors='#cbd5e1')
+        ax.set_xlabel('Count', color='#cbd5e1', fontsize=11)
+        ax.set_title('Genre Distribution', color='#cbd5e1', fontsize=12, fontweight='bold')
+        for spine in ax.spines.values():
+            spine.set_color('#2d2d44')
+        st.pyplot(fig, use_container_width=True)
+
+    st.markdown("### 🔑 Top 10 Keywords")
+    if eda_stats['keywords_top']:
+        keywords, counts = zip(*eda_stats['keywords_top'])
+        fig, ax = plt.subplots(figsize=(10, 5), facecolor='#1a1a2e')
+        ax.barh(keywords, counts, color='#ec4899', edgecolor='#2d2d44')
+        ax.set_facecolor('#1a1a2e')
+        ax.tick_params(colors='#cbd5e1')
+        ax.set_xlabel('Count', color='#cbd5e1', fontsize=11)
+        ax.set_title('Keyword Distribution', color='#cbd5e1', fontsize=12, fontweight='bold')
+        for spine in ax.spines.values():
+            spine.set_color('#2d2d44')
+        st.pyplot(fig, use_container_width=True)
+
+    st.markdown("### ⭐ Top 10 Actors")
+    if eda_stats['cast_top']:
+        actors, counts = zip(*eda_stats['cast_top'])
+        fig, ax = plt.subplots(figsize=(10, 5), facecolor='#1a1a2e')
+        ax.barh(actors, counts, color='#a78bfa', edgecolor='#2d2d44')
+        ax.set_facecolor('#1a1a2e')
+        ax.tick_params(colors='#cbd5e1')
+        ax.set_xlabel('Movies', color='#cbd5e1', fontsize=11)
+        ax.set_title('Actor Frequency', color='#cbd5e1', fontsize=12, fontweight='bold')
+        for spine in ax.spines.values():
+            spine.set_color('#2d2d44')
+        st.pyplot(fig, use_container_width=True)
+
+    st.markdown("### 📝 Overview Text Length Distribution")
+    if len(eda_stats['overview_lengths']) > 0:
+        fig, ax = plt.subplots(figsize=(10, 4), facecolor='#1a1a2e')
+        ax.hist(eda_stats['overview_lengths'], bins=40, color='#6366f1', edgecolor='#2d2d44', alpha=0.8)
+        ax.set_facecolor('#1a1a2e')
+        ax.tick_params(colors='#cbd5e1')
+        ax.set_xlabel('Character Count', color='#cbd5e1', fontsize=11)
+        ax.set_ylabel('Frequency', color='#cbd5e1', fontsize=11)
+        ax.set_title('Overview Length Distribution', color='#cbd5e1', fontsize=12, fontweight='bold')
+        for spine in ax.spines.values():
+            spine.set_color('#2d2d44')
+        st.pyplot(fig, use_container_width=True)
+
+        col1, col2, col3 = st.columns(3)
+        col1.metric("Avg Length", f"{eda_stats['overview_lengths'].mean():.0f} chars")
+        col2.metric("Min Length", f"{eda_stats['overview_lengths'].min():.0f} chars")
+        col3.metric("Max Length", f"{eda_stats['overview_lengths'].max():.0f} chars")
